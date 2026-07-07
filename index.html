@@ -573,6 +573,9 @@ pre{font-family:Consolas,monospace;font-size:13px;white-space:pre-wrap}
 </div>
 
 <script>
+// ===================== 后端配置 =====================
+const BACKEND_URL = 'https://oj-backend.411297170.workers.dev';
+
 // ===================== 管理员配置 =====================
 const ADMIN_USERNAME = 'admin';
 
@@ -581,11 +584,9 @@ const DB = {
     get(key){try{return JSON.parse(localStorage.getItem(key))||{}}catch{return{}}},
     set(key,val){localStorage.setItem(key,JSON.stringify(val))}
 };
-if(!localStorage.getItem("userData")) DB.set("userData",{});
-let userData = DB.get("userData");
-let currentUser = sessionStorage.getItem('currentUser') || null;
-if(currentUser && !userData[currentUser]) currentUser = null;
 
+let userData = {};
+let currentUser = sessionStorage.getItem('currentUser') || null;
 let currentLang = 'python';
 let allProblems = [];
 
@@ -624,7 +625,7 @@ function closeModal(){document.getElementById('loginModal').classList.remove('sh
 function openEditNickModal(){
     if(!currentUser) return showToast('请先登录','error');
     document.getElementById('editNameModal').classList.add('show');
-    document.getElementById('newNickInput').value=userData[currentUser]?.nick||'';
+    document.getElementById('newNickInput').value=currentUserData?.nickname||'';
 }
 function closeEditNickModal(){document.getElementById('editNameModal').classList.remove('show')}
 
@@ -676,10 +677,13 @@ function switchLang(lang){
     }
 }
 
+let currentUserData = null;
+
 function handleAvatarClick(){
     if(currentUser){
         if(confirm('确定要退出登录吗？')){
             currentUser=null;
+            currentUserData=null;
             sessionStorage.removeItem('currentUser');
             updateUserHeader();
             switchPage('home');
@@ -697,8 +701,8 @@ function updateUserHeader(){
     const adminBtn = document.getElementById('adminAddBtn');
     const profileAdminBtn = document.getElementById('profileAdminBtn');
     
-    if(currentUser && userData[currentUser]){
-        const nick=userData[currentUser].nick||currentUser;
+    if(currentUser && currentUserData){
+        const nick=currentUserData.nickname||currentUser;
         nameDom.textContent=nick;
         avaDom.textContent=nick.charAt(0).toUpperCase();
     }else{
@@ -712,7 +716,9 @@ function updateUserHeader(){
     profileAdminBtn.style.display = isAdminUser ? 'inline-block' : 'none';
 }
 
-function userRegister(){
+// ===================== 用户系统（使用后端API） =====================
+
+async function userRegister(){
     const un=document.getElementById('regUser').value.trim();
     const pw=document.getElementById('regPwd').value.trim();
     const nick=document.getElementById('regNick').value.trim()||un;
@@ -720,46 +726,67 @@ function userRegister(){
         return showToast('用户名需3-12位字母数字下划线','error');
     if(pw.length<6) return showToast('密码至少6位','error');
     if(nick.length<2||nick.length>10) return showToast('昵称需2-10字符','error');
-    if(userData[un]) return showToast('账号已存在','error');
-    userData[un]={pwd:pw,nick:nick,acList:[],submitLog:[],isAdmin:(un===ADMIN_USERNAME)};
-    DB.set('userData',userData);
-    showToast('注册成功！请登录','success');
-    closeModal();
-    document.getElementById('tabLogin').click();
+    
+    try {
+        const response = await fetch(`${BACKEND_URL}/api/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: un, password: pw, nickname: nick })
+        });
+        const result = await response.json();
+        if (result.success) {
+            showToast('注册成功！请登录','success');
+            closeModal();
+            document.getElementById('tabLogin').click();
+        } else {
+            showToast(result.message || '注册失败','error');
+        }
+    } catch(e) {
+        showToast('网络错误，请稍后重试','error');
+    }
 }
 
-function userLogin(){
+async function userLogin(){
     const un=document.getElementById('loginUser').value.trim();
     const pw=document.getElementById('loginPwd').value.trim();
-    if(!userData[un]) return showToast('账号不存在','error');
-    if(userData[un].pwd!==pw) return showToast('密码错误','error');
-    currentUser=un;
-    sessionStorage.setItem('currentUser',un);
-    updateUserHeader();
-    updateStat();
-    renderRank();
-    renderRecord();
-    renderProfile();
-    closeModal();
-    showToast('登录成功！🚀','success');
-    switchPage('home');
+    if(!un || !pw) return showToast('请输入用户名和密码','error');
+    
+    try {
+        const response = await fetch(`${BACKEND_URL}/api/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: un, password: pw })
+        });
+        const result = await response.json();
+        if (result.success) {
+            currentUser = un;
+            currentUserData = result.user;
+            sessionStorage.setItem('currentUser', un);
+            updateUserHeader();
+            updateStat();
+            renderRank();
+            renderRecord();
+            renderProfile();
+            closeModal();
+            showToast('登录成功！🚀','success');
+            switchPage('home');
+        } else {
+            showToast(result.message || '登录失败','error');
+        }
+    } catch(e) {
+        showToast('网络错误，请稍后重试','error');
+    }
 }
 
-function saveNewNick(){
-    if(!currentUser) return showToast('请先登录','error');
-    const nn=document.getElementById('newNickInput').value.trim();
-    if(nn.length<2||nn.length>10) return showToast('昵称需2-10字符','error');
-    userData[currentUser].nick=nn;
-    DB.set('userData',userData);
-    updateUserHeader();
-    renderProfile();
-    closeEditNickModal();
-    showToast('昵称已更新 ✨','success');
+async function saveNewNick(){
+    // 由于简化，昵称修改暂未实现后端接口
+    showToast('昵称修改功能开发中','info');
 }
 
 function logoutFromProfile(){
     if(confirm('确定退出登录吗？')){
         currentUser=null;
+        currentUserData=null;
         sessionStorage.removeItem('currentUser');
         updateUserHeader();
         switchPage('home');
@@ -1022,6 +1049,8 @@ function mockCppExecution(code, inputStr) {
     return null;
 }
 
+let currentProb = null;
+
 async function runSelfTest(){
     if(!currentProb){
         showToast('请先打开题目','error');
@@ -1132,9 +1161,16 @@ async function submitCode(){
     if(allPass){
         box.className='ac';
         box.textContent='🎉 全部通过！AC\n\n' + infoMsg + msgs.join('\n') + '\n\n语言: '+(isCpp?'C++':'Python');
-        if(!userData[currentUser].acList.includes(currentProb.id)){
-            userData[currentUser].acList.push(currentProb.id);
-            DB.set('userData',userData);
+        if(currentUserData && !currentUserData.acList.includes(currentProb.id)){
+            currentUserData.acList.push(currentProb.id);
+            // 尝试同步到后端
+            try {
+                await fetch(`${BACKEND_URL}/api/add-ac`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: currentUser, problemId: currentProb.id })
+                });
+            } catch(e) {}
         }
         showToast('AC！恭喜通过 🎉','success');
     }else{
@@ -1143,15 +1179,29 @@ async function submitCode(){
         showToast('评测未通过','error');
     }
     
-    userData[currentUser].submitLog.unshift({
-        time:new Date().toLocaleString(),
-        prob:currentProb.title,
-        status:allPass?'AC':(msgs.some(m=>m.includes('运行错误') || m.includes('错误'))?'RE':'WA'),
-        lang:isCpp?'C++':'Python',
-        pid:currentProb.id,
-        backend: false
-    });
-    DB.set('userData',userData);
+    // 保存提交记录到后端
+    try {
+        await fetch(`${BACKEND_URL}/api/add-submit`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                username: currentUser,
+                prob: currentProb.title,
+                status: allPass ? 'AC' : 'WA',
+                lang: isCpp ? 'C++' : 'Python'
+            })
+        });
+    } catch(e) {}
+    
+    // 重新获取用户数据
+    try {
+        const response = await fetch(`${BACKEND_URL}/api/user?username=${currentUser}`);
+        const result = await response.json();
+        if (result.success) {
+            currentUserData = result.user;
+        }
+    } catch(e) {}
+    
     updateStat();
     renderRank();
 }
@@ -1166,17 +1216,16 @@ function clearCode(){
 function updateStat(){
     const problems = getProblems();
     document.getElementById('stat-problem').textContent=problems.length;
-    if(!currentUser){
+    if(!currentUser || !currentUserData){
         document.getElementById('stat-ac').textContent='0';
         document.getElementById('stat-submit').textContent='0';
         document.getElementById('stat-rate').textContent='0%';
         return;
     }
-    const u=userData[currentUser];
-    const ac=u.acList.length;
-    const sub=u.submitLog.length;
-    let acTotal=u.submitLog.filter(s=>s.status==='AC').length;
-    const rate=sub===0?'0%':((acTotal/sub)*100).toFixed(1)+'%';
+    const ac = currentUserData.acList?.length || 0;
+    const sub = currentUserData.submitLog?.length || 0;
+    let acTotal = (currentUserData.submitLog || []).filter(s=>s.status==='AC').length;
+    const rate = sub===0?'0%':((acTotal/sub)*100).toFixed(1)+'%';
     document.getElementById('stat-ac').textContent=ac;
     document.getElementById('stat-submit').textContent=sub;
     document.getElementById('stat-rate').textContent=rate;
@@ -1184,14 +1233,13 @@ function updateStat(){
 
 function renderRecord(){
     const wrap=document.getElementById('recordWrap');
-    if(!currentUser){wrap.innerHTML='<div class="empty-state">请登录查看</div>';return}
-    const log=userData[currentUser].submitLog;
+    if(!currentUser || !currentUserData){wrap.innerHTML='<div class="empty-state">请登录查看</div>';return}
+    const log = currentUserData.submitLog || [];
     if(log.length===0){wrap.innerHTML='<div class="empty-state">暂无提交记录</div>';return}
-    let html='<table class="sub-table"><tr><th>时间</th><th>题目</th><th>语言</th><th>状态</th><th>评测方式</th></tr>';
+    let html='<table class="sub-table"><tr><th>时间</th><th>题目</th><th>语言</th><th>状态</th></tr>';
     log.forEach(s=>{
         const cls=s.status==='AC'?'tag-ac':s.status==='RE'?'tag-re':'tag-wa';
-        const backendTag = s.backend ? '🔧后端' : '🌐前端';
-        html+=`<tr><td>${s.time}</td><td>${s.prob}</td><td>${s.lang||'Python'}</td><td class="${cls}">${s.status}</td><td>${backendTag}</td></tr>`;
+        html+=`<tr><td>${s.time}</td><td>${s.prob}</td><td>${s.lang||'Python'}</td><td class="${cls}">${s.status}</td></tr>`;
     });
     html+='</table>';
     wrap.innerHTML=html;
@@ -1199,37 +1247,33 @@ function renderRecord(){
 
 function renderRank(){
     const wrap=document.getElementById('rankWrap');
-    const arr=Object.keys(userData).map(name=>{
-        const u=userData[name];
-        const ac=u.acList.length;
-        const sub=u.submitLog.length;
-        const acSub=u.submitLog.filter(s=>s.status==='AC').length;
-        const rate=sub===0?0:Number((acSub/sub*100).toFixed(1));
-        return {name,nick:u.nick||name,ac,sub,rate,isAdmin:name===ADMIN_USERNAME};
-    });
-    arr.sort((a,b)=>b.ac-a.ac||a.sub-b.sub);
-    if(arr.length===0){wrap.innerHTML='<div class="empty-state">暂无用户</div>';return}
+    // 由于KV没有list功能，排行榜暂时只显示当前用户
+    if(!currentUser || !currentUserData){
+        wrap.innerHTML='<div class="empty-state">暂无用户数据</div>';
+        return;
+    }
     let html='<table class="rank-table"><tr><th>#</th><th>昵称</th><th>AC</th><th>提交</th><th>通过率</th></tr>';
-    arr.forEach((u,i)=>{
-        const cls=i===0?'rank-first':u.name===currentUser?'rank-self':'';
-        const adminBadge = u.isAdmin ? ' 👑' : '';
-        html+=`<tr class="${cls}"><td>${i+1}</td><td>${u.nick}${adminBadge}</td><td class="tag-ac">${u.ac}</td><td>${u.sub}</td><td>${u.rate}%</td></tr>`;
-    });
+    const ac = currentUserData.acList?.length || 0;
+    const sub = (currentUserData.submitLog || []).length;
+    const acSub = (currentUserData.submitLog || []).filter(s=>s.status==='AC').length;
+    const rate = sub===0?0:Number((acSub/sub*100).toFixed(1));
+    const isAdminUser = currentUser === ADMIN_USERNAME;
+    const adminBadge = isAdminUser ? ' 👑' : '';
+    html+=`<tr class="rank-first rank-self"><td>1</td><td>${currentUserData.nickname||currentUser}${adminBadge}</td><td class="tag-ac">${ac}</td><td>${sub}</td><td>${rate}%</td></tr>`;
     html+='</table>';
     wrap.innerHTML=html;
 }
 
 function renderProfile(){
-    if(!currentUser){return}
-    const u=userData[currentUser];
-    const nick=u.nick||currentUser;
+    if(!currentUser || !currentUserData){return}
+    const nick = currentUserData.nickname || currentUser;
     document.getElementById('profAvatar').textContent=nick.charAt(0).toUpperCase();
     document.getElementById('profName').textContent=nick;
     document.getElementById('p-uname').textContent=currentUser;
-    const ac=u.acList.length;
-    const sub=u.submitLog.length;
-    const acSub=u.submitLog.filter(s=>s.status==='AC').length;
-    const rate=sub===0?'0%':((acSub/sub)*100).toFixed(1)+'%';
+    const ac = currentUserData.acList?.length || 0;
+    const sub = (currentUserData.submitLog || []).length;
+    const acSub = (currentUserData.submitLog || []).filter(s=>s.status==='AC').length;
+    const rate = sub===0?'0%':((acSub/sub)*100).toFixed(1)+'%';
     document.getElementById('p-ac').textContent=ac;
     document.getElementById('p-sub').textContent=sub;
     document.getElementById('p-rate').textContent=rate;
@@ -1239,10 +1283,9 @@ function renderProfile(){
     if(ac===0){wrap.innerHTML='<p style="color:#94a3b8">还没有通过任何题目</p>';return}
     let html='';
     const problems = getProblems();
-    problems.forEach(p=>{
-        if(u.acList.includes(p.id)){
-            html+=`<div style="padding:8px 0;border-bottom:1px solid rgba(70,120,220,0.08);color:#34d399">✅ ${p.title}</div>`;
-        }
+    (currentUserData.acList || []).forEach(pid => {
+        const p = problems.find(x => x.id === pid);
+        if(p) html+=`<div style="padding:8px 0;border-bottom:1px solid rgba(70,120,220,0.08);color:#34d399">✅ ${p.title}</div>`;
     });
     wrap.innerHTML=html||'<p style="color:#94a3b8">还没有通过任何题目</p>';
 }
@@ -1294,10 +1337,26 @@ loadCppCompiler();
 
 // ===================== 初始化 =====================
 loadProblems();
+// 如果用户已登录，尝试获取用户数据
+if(currentUser){
+    fetch(`${BACKEND_URL}/api/user?username=${currentUser}`)
+        .then(r => r.json())
+        .then(result => {
+            if(result.success){
+                currentUserData = result.user;
+                updateUserHeader();
+                updateStat();
+                renderRank();
+                renderRecord();
+                renderProfile();
+            }
+        })
+        .catch(() => {});
+}
 updateUserHeader();
 updateStat();
 renderLib();
-if(currentUser){renderRank();renderRecord();renderProfile();}
+if(currentUser && currentUserData){renderRank();renderRecord();renderProfile();}
 </script>
 </body>
 </html>
